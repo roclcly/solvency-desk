@@ -45,16 +45,18 @@ function table() {
   }
   return {metric,quarters,last,rows};
 }
+/** What the list of figures is divided into; the last group takes the rest. */
+const kinds=[['kindSolvency',['core','comprehensive','actual','coreCapital','minimum']],['kindResults',['premium','profit','assets','netAssets','roe','roa','yield','totalYield','yield3']],['kindBusiness',null]];
 function compare() {
-  const select=(value,options,choose)=>h('select',{onchange:event=>{choose(event.target.value);render();}},options.map(([key,label])=>h('option',{value:key,selected:String(key)===String(value)},label)));
+  const one=([key,label])=>h('option',{value:key},label), select=(value,options,choose)=>{const node=h('select',{onchange:event=>{choose(event.target.value);render();}},options.map(([key,label])=>Array.isArray(label) ? h('optgroup',{label:key},label.map(one)) : one([key,label])));node.value=String(value);return node;};
   const body=h('div'), fill=()=>{if(env.figures) body.replaceChildren(...compareTable());};
   fill();
   return [
     h('div',{class:'head'},h('div',{},h('h1',{},metricNow()[env.language]),h('p',{},unitOf(metricNow().kind),'. ',t('source'),['core','comprehensive'].includes(view.metric) ? ' '+t('lowNote') : '')),
       h('div',{class:'actions'},button(t('copy'),act(async()=>{await navigator.clipboard.writeText(asText('\t'));toast(t('copied'));}),'',{disabled:!env.figures}),button(t('csv'),()=>{
         const link=h('a',{href:URL.createObjectURL(new Blob(['\ufeff'+asText(',')],{type:'text/csv'})),download:`${view.metric}-${table().last}.csv`});link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1e4);},'',{disabled:!env.figures}))),
-    h('section',{class:'panel'},h('div',{class:'controls'},h('label',{},t('metric'),select(view.metric,env.state.metrics.map(metric=>[metric.key,metric[env.language]]),value=>{view.metric=value;if(/^\dQ/.test(view.sort?.[0] ?? '')) view.sort=null;})),
-      h('label',{},t('show'),select(view.quarters,[[4,'4'],[6,'6'],[9,'9'],[13,'13'],[0,t('all')]],value=>{view.quarters=Number(value);})),
+    h('section',{class:'panel'},h('div',{class:'controls'},h('label',{},t('metric'),select(view.metric,kinds.map(([name,keys])=>[t(name),env.state.metrics.filter(metric=>keys ? keys.includes(metric.key) : !kinds.some(([,own])=>own?.includes(metric.key))).map(metric=>[metric.key,metric[env.language]])]),value=>{view.metric=value;if(/^\dQ/.test(view.sort?.[0] ?? '')) view.sort=null;})),
+      h('label',{},t('show'),select(view.quarters,[...[4,6,9,13].map(n=>[n,t('lastN',n)]),[0,t('all')]],value=>{view.quarters=Number(value);})),
       h('label',{},t('search'),h('input',{type:'search',value:view.search,oninput:event=>{view.search=event.target.value;fill();}})),view.sort && button(t('grouped'),()=>{view.sort=null;render();},'small')),body),
   ];
 }
@@ -83,7 +85,7 @@ function asText(by) {
 function detail(id) {
   const box=document.getElementById('detail'), own=env.state.metrics.map(metric=>({metric,data:env.figures.series[metric.key][id]})).filter(entry=>entry.data);
   const quarters=env.figures.quarters.filter(quarter=>own.some(entry=>quarter in entry.data)).slice(-6), reports=(env.state.reports ?? []).filter(name=>name.startsWith(id+'-')).map(name=>name.split('-')[1]).sort((a,b)=>place(b)-place(a));
-  box.replaceChildren(h('div',{class:'sheet'},h('div',{class:'head'},h('div',{},h('h1',{id:'detail-title'},nameOf(id)),h('p',{class:'actions'},reports.map(quarter=>h('a',{href:`/report/${id}-${quarter}.pdf`,target:'_blank'},`${quarter} PDF`)))),button(t('close'),()=>box.close())),
+  box.replaceChildren(h('div',{class:'sheet'},h('div',{class:'head'},h('div',{},h('h1',{id:'detail-title'},nameOf(id)),h('p',{class:'actions'},reports.map(quarter=>h('a',{href:`/report/${id}-${quarter}.pdf`,target:'_blank'},`${quarter} PDF`)))),h('div',{class:'actions'},env.more?.(id,()=>box.close()),button(t('close'),()=>box.close()))),
     h('div',{class:'charts'},own.filter(({metric})=>['premium','profit','core','comprehensive','minimum','assets'].includes(metric.key)).map(({metric,data})=>chart(metric,data))),
     h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},h('th',{scope:'col'},t('metric')),quarters.map(quarter=>h('th',{class:'n',scope:'col'},quarter)))),
       h('tbody',{},own.map(({metric,data})=>h('tr',{},h('td',{},metric[env.language],' ',h('span',{class:'note'},unitOf(metric.kind))),quarters.map(quarter=>h('td',{class:'n'},shown(data[quarter],metric.kind))))))))));
