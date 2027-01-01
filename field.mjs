@@ -17,7 +17,7 @@ export function field(canvas,{series,quarters,tip}) {
   const first=place(dates[0]), last=place(dates.at(-1)), calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const values=Object.values(series).flatMap(own=>dates.map(quarter=>own[quarter]).filter(value=>value>0)), top=Math.log(Math.max(...values)*1.04), low=Math.log(Math.min(1,...values));
   const middle=dates.map(quarter=>{const all=Object.values(series).map(own=>own[quarter]).filter(value=>value>0).sort((a,b)=>a-b);return [quarter,(all[(all.length-1)>>1]+all[all.length>>1])/2];});
-  let area={x:0,y:0,w:1,h:1}, plain=false, water=[], lines=[], lit=null, glow=0, drawn=calm ? 1 : 0, frame=0, before=0, width=0, height=0;
+  let area={x:0,y:0,w:1,h:1}, plain=false, water=[], lines=[], lit=null, at=null, glow=0, drawn=calm ? 1 : 0, frame=0, before=0, width=0, height=0;
   const X=quarter=>area.x+(place(quarter)-first)/(last-first)*area.w, Y=value=>area.y+(top-Math.log(value))/(top-low)*area.h;
   const build=()=>{
     lines=Object.entries(series).map(([id,own])=>{
@@ -36,6 +36,8 @@ export function field(canvas,{series,quarters,tip}) {
   /** The surface, or the same shape further down. */
   const surface=(path,down)=>{const points=water.map(([x,y])=>[x,y+down]);path.moveTo(...points[0]);for(const part of curve(points)) path.bezierCurveTo(...part);return path;};
   const draw=()=>{
+    // Nothing has its place yet.
+    if(!water.length) return;
     pen.clearRect(0,0,width,height);
     const body=surface(new Path2D(),0), depth=pen.createLinearGradient(0,Math.min(...water.map(([,y])=>y)),0,height);
     body.lineTo(width+10,height);body.lineTo(-10,height);body.closePath();
@@ -68,9 +70,9 @@ export function field(canvas,{series,quarters,tip}) {
     if(drawn<1 || (lit ? glow<1 : glow>0)) {frame=requestAnimationFrame(step);}
   };
   const wake=()=>{if(calm) {glow=lit ? 1 : 0;draw();} else if(!frame) {before=performance.now();frame=requestAnimationFrame(step);}};
-  const show=(id,at)=>{
+  const show=(id,point)=>{
     const own=lines.find(line=>line.id===id);
-    if(own) own.at=at ?? own.points.at(-1);
+    if(own) {own.at=point ?? own.points.at(-1);at=own.at.quarter;}
     if((own?.id ?? null)!==lit) {if(lit===null || !own) glow=own ? 0 : glow;lit=own?.id ?? null;}
     tip(own ? {id,...own.at} : null);wake();
   };
@@ -93,6 +95,10 @@ export function field(canvas,{series,quarters,tip}) {
       width=canvas.clientWidth;height=canvas.clientHeight;
       if(!width || !height) return;
       canvas.width=Math.round(width*fine);canvas.height=Math.round(height*fine);pen.setTransform(fine,0,0,fine,0,0);
-      area=box;plain=bare;build();draw();wake();
+      area=box;plain=bare;build();
+      // A line that was lit stays lit at the same quarter.
+      const was=lit && at, own=was && lines.find(line=>line.id===lit);
+      if(own) show(lit,own.points.find(point=>point.quarter===was));
+      draw();wake();
     }};
 }

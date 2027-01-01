@@ -108,6 +108,7 @@ export function grid(sheet,looks,{older,caption}) {
   const dated=rest.filter(headOf), newest=dated.length ? dated.reduce((best,col)=>place(headOf(col))>place(headOf(best)) ? col : best) : null;
   const toRow=row=>{box.scrollTop=tops[Math.min(Math.max(row-sheet.top-1,0),count)];draw();}, leftOf=col=>rest.slice(0,rest.indexOf(col)).reduce((sum,own)=>sum+own.px,0);
   draw();
+  if(globalThis.ResizeObserver) new ResizeObserver(()=>draw()).observe(box);
   return {node:box,
     /** Opens at a row, with the newest quarter in view, or at the column it was left at. */
     start(row=sheet.top+1,at) {

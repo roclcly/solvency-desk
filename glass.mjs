@@ -9,6 +9,7 @@ const bends=!!globalThis.navigator?.userAgentData?.brands?.some(({brand})=>brand
 function bend(width,height,radius,edge) {
   const scale=Math.min(1,480/Math.max(width,height)), w=Math.max(2,Math.round(width*scale)), h=Math.max(2,Math.round(height*scale));
   const canvas=document.createElement('canvas'), pen=canvas.getContext('2d');
+  if(!pen) return null;
   canvas.width=w;canvas.height=h;
   const picture=pen.createImageData(w,h), r=Math.min(radius,width/2,height/2);
   for(let j=0;j<h;j++) for(let i=0;i<w;i++) {
@@ -31,9 +32,11 @@ export function lens(node,{edge=22,pull=34,blur=5}={}) {
     const width=node.offsetWidth, height=node.offsetHeight;
     if(!node.isConnected || !width || !height || size===`${width} ${height}`) return;
     size=`${width} ${height}`;
+    const map=bend(width,height,parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0,edge);
+    if(!map) return;
     if(!shelf) {shelf=svg('svg',{width:0,height:0,class:'shelf','aria-hidden':'true'});document.body.append(shelf);}
     const id=`lens-${++count}`, filter=svg('filter',{id,filterUnits:'userSpaceOnUse',x:0,y:0,width,height,'color-interpolation-filters':'sRGB'});
-    filter.append(svg('feImage',{href:bend(width,height,parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0,edge),x:0,y:0,width,height,preserveAspectRatio:'none',result:'map'}),
+    filter.append(svg('feImage',{href:map,x:0,y:0,width,height,preserveAspectRatio:'none',result:'map'}),
       svg('feGaussianBlur',{in:'SourceGraphic',stdDeviation:blur,result:'soft'}),svg('feDisplacementMap',{in:'soft',in2:'map',scale:pull*2,xChannelSelector:'R',yChannelSelector:'G'}));
     shelf.append(filter);panes.get(node)?.remove();panes.set(node,filter);
     node.style.backdropFilter=`url(#${id}) saturate(1.5)`;

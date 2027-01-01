@@ -62,7 +62,9 @@ function finder() {
         options.push(own);return own;}));
     }).filter(Boolean));
     if(!options.length) list.replaceChildren(h('p',{role:'status'},t('nothingFound')));
-    list.hidden=false;input.setAttribute('aria-expanded','true');
+    // On a short screen the box moves up first, to leave room for the list.
+    if(list.hidden && innerHeight-input.getBoundingClientRect().bottom<290) input.scrollIntoView?.({block:'start'});
+    list.hidden=false;input.setAttribute('aria-expanded','true');list.style.maxHeight=`${Math.max(200,Math.min(400,innerHeight-input.getBoundingClientRect().bottom-26))}px`;
     if(wanted && options.length) mark(0);else mark(-1);
   };
   const input=h('input',{id:'who',type:'text',role:'combobox',placeholder:t('choose'),autocomplete:'off',spellcheck:'false','aria-expanded':'false','aria-controls':'found','aria-autocomplete':'list',
@@ -74,7 +76,7 @@ function finder() {
       else if(event.key==='Escape' && !list.hidden) {event.preventDefault();close();}
     }});
   // Pressing on the list must not take the keyboard away from the box.
-  list.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse') event.preventDefault();});
+  list.addEventListener('mousedown',event=>event.preventDefault());
   return h('div',{class:'finder'},h('label',{for:'who'},t('lookUp')),lens(h('div',{class:'search'},input),{edge:26,pull:30,blur:3}),list);
 }
 function overview() {
@@ -153,7 +155,7 @@ function behind() {
     tip.replaceChildren(h('b',{},nameOf(line.id)),h('span',{},`${line.quarter}  ${(line.value*100).toFixed(1)}%`));
     const half=tip.offsetWidth/2+10;tip.style.left=`${Math.min(Math.max(line.x,half),document.body.clientWidth-half)}px`;tip.style.top=`${line.y}px`;tip.classList.toggle('under',line.y<130);
   }});
-  backdrop.show(null);settle();
+  settle();backdrop.show(null);
 }
 function settle() {
   if(!backdrop) return;
@@ -161,7 +163,8 @@ function settle() {
   if(plot) backdrop.place({x:plot.left-from.left,y:plot.top-from.top,w:plot.width,h:plot.height});else backdrop.place({x:wide*.3,y:60,w:wide*.66,h:240},true);
 }
 /** The line under the pointer, where nothing else is. */
-const over=event=>{const from=$('field').getBoundingClientRect();return page==='overview' && backdrop && (event.target===document.body || event.target===document.documentElement || event.target.matches?.('main,.hero,.plot,.plot *')) ? backdrop.near(event.clientX-from.left,event.clientY-from.top) : undefined;};
+const bare=target=>target===document.body || target===document.documentElement || !!target.matches?.('main,.hero,.plot,.plot *');
+const over=event=>{const from=$('field').getBoundingClientRect();return page==='overview' && backdrop && bare(event.target) ? backdrop.near(event.clientX-from.left,event.clientY-from.top) : undefined;};
 function go(key) {page=key;location.hash=address();render();$('main').focus({preventScroll:true});scrollTo(0,0);arrive([...$('main').children]);}
 $('language').addEventListener('click',()=>{language=language==='en' ? 'zh' : 'en';kept.set(language);if($('detail').open) $('detail').close();render();});
 $('detail').addEventListener('click',event=>{if(event.target===$('detail')) $('detail').close();});
@@ -170,7 +173,7 @@ const read=()=>{
   page=Object.hasOwn(pages,key) ? key : 'overview';
   if(page==='sheets' && tab) Object.assign(sheetView,{book:book==='operating' ? book : 'capital',tab:data && !data.books.some(one=>one.tabs.includes(tab)) ? 'Summary' : tab});
 };
-addEventListener('hashchange',()=>{if(location.hash.slice(1)!==address()) {read();render();}});
+addEventListener('hashchange',()=>{if(location.hash.slice(1)!==address()) {if($('detail').open) $('detail').close();read();render();}});
 read();
 // Turning a phone, or making the window much narrower, needs other widths.
 addEventListener('resize',()=>{settle();if(page==='sheets' && data && Math.abs(innerWidth-wide)>40) render();});
@@ -186,7 +189,7 @@ if(data) {
   lens($('bar'),{edge:22,pull:34,blur:3});
   let pointed=null;
   document.addEventListener('pointermove',event=>{
-    if(page!=='overview' || event.target.closest?.('.finder')) return;
+    if(page!=='overview' || event.pointerType==='touch' || event.target.closest?.('.finder')) return;
     const row=event.target.closest?.('tr')?.querySelector('[data-id]')?.dataset.id;
     if(row) {if(row!==pointed) backdrop.show(row);pointed=row;return;}
     const id=over(event) ?? null;
@@ -194,6 +197,10 @@ if(data) {
     pointed=id;document.documentElement.classList.toggle('points',!!id);
   });
   // A tap on a line lights it; a click on a line, or a second tap, opens its insurer.
-  let lit=null;
-  document.addEventListener('click',event=>{const id=over(event);if(id && (event.pointerType==='mouse' || id===lit)) detail(id);lit=id ?? null;});
+  // Closing the list of names, or letting go of a selection, is not a click on a line.
+  let lit=null, press=null;
+  document.addEventListener('pointerdown',event=>{press={x:event.clientX,y:event.clientY,free:bare(event.target) && $('found')?.hidden!==false && !$('detail').open};},true);
+  document.addEventListener('click',event=>{
+    if(!press?.free || Math.hypot(event.clientX-press.x,event.clientY-press.y)>6) return;
+    const id=over(event);if(id && (event.pointerType==='mouse' || id===lit)) detail(id);lit=id ?? null;});
 }
