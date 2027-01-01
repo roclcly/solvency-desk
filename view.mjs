@@ -24,7 +24,7 @@ function movesPanel() {
   const rows=Object.entries(data).map(([id,own])=>({id,now:own[last],change:change(own[last],own[back(last,1)],'percent')})).filter(row=>row.change!==null).sort((a,b)=>a.change-b.change);
   const list=rows.length>8 ? [...rows.slice(0,4),...rows.slice(-4)] : rows;
   return h('section',{class:'panel'},h('h2',{},t('moves',last)),h('table',{},h('thead',{},h('tr',{},h('th',{scope:'col'},t('insurer')),h('th',{class:'n',scope:'col'},last),h('th',{class:'n',scope:'col'},t('change')))),
-    h('tbody',{},list.map(row=>h('tr',{},h('td',{},h('button',{type:'button',class:'name',onclick:()=>detail(row.id)},nameOf(row.id))),h('td',{class:`n ${row.now<1 ? 'low' : ''}`},shown(row.now,'percent')+'%'),h('td',{class:`n ${row.change<=-.05 ? 'down' : ''}`},changed(row.change,'percent')))))));
+    h('tbody',{},list.map(row=>h('tr',{},h('td',{},h('button',{type:'button',class:'name','data-id':row.id,onclick:()=>detail(row.id)},nameOf(row.id))),h('td',{class:`n ${row.now<1 ? 'low' : ''}`},shown(row.now,'percent')+'%'),h('td',{class:`n ${row.change<=-.05 ? 'down' : ''}`},changed(row.change,'percent')))))));
 }
 const metricNow=()=>env.state.metrics.find(metric=>metric.key===view.metric);
 const shown=(value,kind)=>typeof value!=='number' ? '–' : kind==='percent' ? (value*100).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:Math.abs(value)<.2 ? 2 : 1}) : value.toLocaleString('en-US',{maximumFractionDigits:Math.abs(value)<100 && kind==='money' ? 1 : 0});

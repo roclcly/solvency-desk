@@ -86,12 +86,19 @@ export function grid(sheet,looks,{older,caption}) {
   for(let k=0;k<count;k++) {const line=sheet.rows[sheet.top+k], lines=line && frozen.length ? Math.max(1,...cellsOf(line).map(linesOf)) : 1;tops.push(tops[k]+(lines>1 ? lines*17+10 : tall));}
   const rowAt=y=>{let low=0, high=Math.max(0,count-1);while(low<high) {const mid=(low+high+1)>>1;if(tops[mid]<=y) low=mid;else high=mid-1;}return low;};
   const gap=()=>h('tr',{class:'gap','aria-hidden':'true'},h('td',{colspan:cols.length+1})), above=gap(), below=gap(), body=h('tbody');
-  let drawn='', marked=0;
+  // Rows that are still near the view are kept as they are: making a row anew is the slow part.
+  let from=0, to=0, rows=new Map(), marked=0;
   const draw=()=>{
-    const first=Math.max(0,rowAt(box.scrollTop)-10), last=Math.min(count,rowAt(box.scrollTop+(box.clientHeight || 700))+12);
-    if(drawn===`${first} ${last} ${marked}`) return;
-    drawn=`${first} ${last} ${marked}`;above.firstChild.style.height=`${tops[first]}px`;below.firstChild.style.height=`${tops[count]-tops[last]}px`;
-    body.replaceChildren(above,...Array.from({length:last-first},(_,k)=>{const n=sheet.top+first+k+1;return h('tr',{class:n===marked && 'found','aria-rowindex':n,style:{height:`${tops[first+k+1]-tops[first+k]}px`}},rowNo(n),cellsOf(sheet.rows[n-1]).map(own=>draw1(own)));}),below);
+    const first=rowAt(box.scrollTop), last=Math.min(count,rowAt(box.scrollTop+(box.clientHeight || 700))+2);
+    if(to && first>=from && last<=to) return;
+    from=Math.max(0,first-14);to=Math.min(count,last+14);above.firstChild.style.height=`${tops[from]}px`;below.firstChild.style.height=`${tops[count]-tops[to]}px`;
+    const before=rows;
+    rows=new Map();
+    for(let k=from;k<to;k++) {const n=sheet.top+k+1;rows.set(n,before.get(n) ?? h('tr',{class:n===marked && 'found','aria-rowindex':n,style:{height:`${tops[k+1]-tops[k]}px`}},rowNo(n),cellsOf(sheet.rows[n-1]).map(own=>draw1(own))));}
+    for(const [n,row] of before) if(!rows.has(n)) row.remove();
+    if(above.parentNode!==body) body.append(above,below);
+    let next=above.nextSibling;
+    for(const row of rows.values()) if(row===next) next=next.nextSibling;else body.insertBefore(row,next);
   };
   const width=before+cols.reduce((sum,col)=>sum+col.px,0);
   const box=h('div',{class:'grid',tabindex:0,role:'region','aria-label':caption,onscroll:()=>draw()},h('table',{style:{width:`${width}px`},'aria-rowcount':sheet.rows.length},
@@ -110,7 +117,7 @@ export function grid(sheet,looks,{older,caption}) {
       else if(newest) box.scrollLeft=Math.max(0,edge+leftOf(newest)+newest.px-box.clientWidth+24);
     },
     /** Brings a row to the top. */
-    go(row) {marked=row;toRow(row);},
+    go(row) {rows.get(marked)?.classList.remove('found');marked=row;toRow(row);rows.get(row)?.classList.add('found');},
     /** The first row in view, and the first column unless the newest quarter is in view: [row, column]. */
     position:()=>[sheet.top+1+rowAt(box.scrollTop+1),newest && edge+leftOf(newest)+newest.px<=box.scrollLeft+box.clientWidth+1 && edge+leftOf(newest)>=box.scrollLeft+edge ? undefined : rest.find(col=>leftOf(col)+col.px/2>box.scrollLeft)?.c]};
 }

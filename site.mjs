@@ -3,13 +3,15 @@
 import {words} from './words.mjs';
 import {h,button,figureViews} from './view.mjs';
 import {grid,partsOf} from './grid.mjs';
+import {lens,drop,lean,arrive} from './glass.mjs';
+import {field} from './field.mjs';
 
 const own={
   en:{title:'Insurers in China: solvency and operating figures',source:'From the insurers\' quarterly solvency reports. Solvency ratios are worked out from the reported capital.',
     intro:(n,q)=>`${n} insurers, through ${q}.`,updated:day=>`Updated ${day}.`,
     note:'The figures are read from the reports by a program and may contain mistakes: the insurer\'s own report is what counts. This is not investment advice.',
     failed:'The figures could not be loaded. Reload the page to try again.',
-    overview:'Home',compare:'Compare insurers',sheets:'Spreadsheets',lookUp:'Look up one insurer',choose:'Choose an insurer…',hint:'Its ratios, charts and recent quarters.',excel:'Get the Excel files',open:'View here',download:'Download',fileSize:n=>`Excel, ${n<1e6 ? Math.round(n/1e3)+' KB' : (n/1e6).toFixed(1)+' MB'}`,
+    overview:'Home',compare:'Compare insurers',sheets:'Spreadsheets',lookUp:'Look up one insurer',choose:'Type a name…',lines:'Each line is one insurer’s comprehensive solvency ratio. The water is at the median.',ratio:'Comprehensive solvency ratio',excel:'Get the Excel files',open:'View here',download:'Download',fileSize:n=>`Excel, ${n<1e6 ? Math.round(n/1e3)+' KB' : (n/1e6).toFixed(1)+' MB'}`,
     capital:'Risk Weights',operating:'Database Solvency Reports',aboutCapital:'Capital, minimum capital and market risk, from 4Q16.',aboutOperating:'Profitability, new business, channels and persistency, from 1Q26.',
     sheetsIntro:'The same tabs, rows and columns as the Excel files.',workbook:'Spreadsheet',tab:'Tab',summary:'Summary (all insurers)',part:'Go to',top:'Top of the sheet',older:'Show older quarters',loading:'Loading the spreadsheet…',
     inSheet:'See in spreadsheet',unit:u=>`Amounts in ${u}.`,flow:u=>`Premium and profit in ${u}.`,early:u=>`Premium and profit up to 4Q21 in ${u}.`,held:'Numbers only, without formulas. A few cells that look wrong in the source are left empty.',notHere:'This spreadsheet has no tab for that insurer.',openOther:name=>`Open it in ${name}`},
@@ -17,7 +19,7 @@ const own={
     intro:(n,q)=>`${n} 家公司，截至 ${q}。`,updated:day=>`更新于 ${day}。`,
     note:'数据由程序从报告中读取，可能有误，请以保险公司的报告为准。本页不构成投资建议。',
     failed:'数据未能加载，请刷新页面重试。',
-    overview:'首页',compare:'公司对比',sheets:'电子表格',lookUp:'查看单家公司',choose:'选择公司…',hint:'查看其充足率、图表与近期数据。',excel:'获取 Excel 文件',open:'在线查看',download:'下载',fileSize:n=>`Excel，${n<1e6 ? Math.round(n/1e3)+' KB' : (n/1e6).toFixed(1)+' MB'}`,
+    overview:'首页',compare:'公司对比',sheets:'电子表格',lookUp:'查看单家公司',choose:'输入公司名称…',lines:'每条线代表一家公司的综合偿付能力充足率，水面为中位数。',ratio:'综合偿付能力充足率',excel:'获取 Excel 文件',open:'在线查看',download:'下载',fileSize:n=>`Excel，${n<1e6 ? Math.round(n/1e3)+' KB' : (n/1e6).toFixed(1)+' MB'}`,
     capital:'Risk Weights',operating:'Database Solvency Reports',aboutCapital:'资本、最低资本与市场风险，自 4Q16 起。',aboutOperating:'盈利、新业务、渠道与续保率，自 1Q26 起。',
     sheetsIntro:'工作表、行与列均与 Excel 文件一致。',workbook:'电子表格',tab:'工作表',summary:'汇总（全部公司）',part:'跳转至',top:'表格顶部',older:'显示更早季度',loading:'正在加载电子表格…',
     inSheet:'在电子表格中查看',unit:u=>`金额单位：${u}。`,flow:u=>`保费与利润单位：${u}。`,early:u=>`4Q21 及以前的保费与利润单位：${u}。`,held:'仅含数字，不含公式。少数来源存疑的单元格留空。',notHere:'该电子表格没有这家公司的工作表。',openOther:name=>`在 ${name} 中打开`},
@@ -37,12 +39,49 @@ const {compare,movesPanel,detail}=figureViews({more:(id,close)=>button(t('inShee
 const pick=(value,options,choose,more={})=>{const node=h('select',{onchange:event=>choose(event.target.value),...more},options.map(([key,label])=>Array.isArray(label) ? label.length>0 && h('optgroup',{label:key},label.map(([own,text])=>h('option',{value:own},text))) : h('option',{value:key},label)));node.value=value;return node;};
 const inGroups=has=>data.groups.map(group=>[t(group.key),group.ids.filter(has).map(id=>[id,nameOf(id)])]);
 const fileLink=(book,kind='')=>h('a',{class:`button ${kind}`,href:`${encodeURIComponent(book.file)}?v=${book.version}`,download:book.file},t('download'));
+/** The newest solvency ratio of an insurer, for people to read. */
+const newest=id=>{const own=data.figures.series.comprehensive[id] ?? {}, last=data.figures.quarters.findLast(quarter=>quarter in own);return last ? `${(own[last]*100).toFixed(1)}%` : '–';};
+/** A search box with the list of insurers under it. The line of the one that is marked lights up behind the glass. */
+function finder() {
+  const list=h('div',{id:'found',class:'found',role:'listbox','aria-label':t('lookUp'),hidden:true});
+  let options=[], marked=-1;
+  const mark=(n,scroll=true)=>{
+    options[marked]?.setAttribute('aria-selected','false');marked=n;const own=options[n];
+    if(!own) {input.removeAttribute('aria-activedescendant');backdrop?.show(null);return;}
+    own.setAttribute('aria-selected','true');input.setAttribute('aria-activedescendant',own.id);if(scroll) own.scrollIntoView?.({block:'nearest'});backdrop?.show(own.dataset.id);
+  };
+  const close=()=>{list.hidden=true;input.setAttribute('aria-expanded','false');mark(-1);};
+  const take=id=>{input.value='';close();detail(id);};
+  const fill=()=>{
+    const wanted=input.value.trim().toLowerCase();
+    options=[];marked=-1;
+    list.replaceChildren(...data.groups.map(group=>{
+      const ids=group.ids.filter(id=>!wanted || Object.values(data.names[id]).some(name=>name.toLowerCase().includes(wanted)) || id.toLowerCase().includes(wanted));
+      return ids.length && h('div',{role:'group','aria-label':t(group.key)},h('p',{'aria-hidden':'true'},t(group.key)),ids.map(id=>{
+        const n=options.length, own=h('div',{id:`who-${id}`,role:'option','aria-selected':'false','data-id':id,onpointermove:()=>{if(marked!==n) mark(n,false);},onclick:()=>take(id)},h('span',{},nameOf(id)),h('span',{class:'n',title:t('ratio')},newest(id)));
+        options.push(own);return own;}));
+    }).filter(Boolean));
+    if(!options.length) list.replaceChildren(h('p',{role:'status'},t('nothingFound')));
+    list.hidden=false;input.setAttribute('aria-expanded','true');
+    if(wanted && options.length) mark(0);else mark(-1);
+  };
+  const input=h('input',{id:'who',type:'text',role:'combobox',placeholder:t('choose'),autocomplete:'off',spellcheck:'false','aria-expanded':'false','aria-controls':'found','aria-autocomplete':'list',
+    oninput:fill,onclick:()=>{if(list.hidden) fill();},onblur:close,
+    onkeydown:event=>{
+      if(event.isComposing) return;
+      if(event.key==='ArrowDown' || event.key==='ArrowUp') {event.preventDefault();if(list.hidden) fill();const step=event.key==='ArrowDown' ? 1 : -1;if(options.length) mark(marked<0 ? step>0 ? 0 : options.length-1 : (marked+step+options.length)%options.length);}
+      else if(event.key==='Enter' && options[marked]) {event.preventDefault();take(options[marked].dataset.id);}
+      else if(event.key==='Escape' && !list.hidden) {event.preventDefault();close();}
+    }});
+  // Pressing on the list must not take the keyboard away from the box.
+  list.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse') event.preventDefault();});
+  return h('div',{class:'finder'},h('label',{for:'who'},t('lookUp')),lens(h('div',{class:'search'},input),{edge:26,pull:30,blur:3}),list);
+}
 function overview() {
   return [
-    h('div',{class:'head'},h('div',{},h('h1',{},t('title')),h('p',{},t('intro',Object.keys(data.names).length,data.figures.quarters.at(-1)),' ',t('updated',data.updated)))),
-    h('section',{class:'panel start'},h('div',{},h('label',{for:'who'},t('lookUp')),pick('',[['',t('choose')],...inGroups(()=>true)],id=>{if(id) detail(id);document.getElementById('who').value='';},{id:'who'}),h('p',{class:'note hint'},t('hint'))),
-      h('div',{},h('p',{class:'ask'},t('excel')),h('div',{class:'files'},data.books.map(book=>h('div',{class:'file'},h('h3',{},t(book.key)),h('p',{class:'note'},t(book.key==='capital' ? 'aboutCapital' : 'aboutOperating')),
-        h('div',{class:'actions'},fileLink(book,'primary'),button(t('open'),()=>{Object.assign(sheetView,{book:book.key,tab:'Summary'});go('sheets');}),h('span',{class:'note'},t('fileSize',book.size)))))))),
+    h('section',{class:'hero'},h('div',{class:'words'},h('h1',{},t('title').split(/(?<=保险公司)/).flatMap((part,i)=>i ? [h('wbr'),part] : [part])),h('p',{class:'lead'},t('intro',Object.keys(data.names).length,data.figures.quarters.at(-1)),' ',h('span',{class:'day'},t('updated',data.updated))),finder()),h('div',{class:'plot'},h('p',{class:'note'},t('lines')))),
+    h('section',{class:'files','aria-label':t('excel')},data.books.map(book=>lens(lean(h('div',{class:'file glass'},h('div',{},h('h2',{},t(book.key)),h('p',{class:'note'},t(book.key==='capital' ? 'aboutCapital' : 'aboutOperating'))),
+        h('div',{class:'actions'},fileLink(book,'primary'),button(t('open'),()=>{Object.assign(sheetView,{book:book.key,tab:'Summary'});go('sheets');}),h('span',{class:'note'},t('fileSize',book.size))))),{edge:38,pull:64,blur:1.6}))),
     h('div',{class:'columns'},h('div',{},movesPanel()),h('div',{},
       h('section',{class:'panel'},h('h2',{},t('coverage')),[...data.coverage].reverse().map(({quarter,done,all})=>h('div',{class:'quarter'},h('header',{},h('h3',{},quarter),h('span',{class:'note'},done===all ? t('complete',done) : t('some',done,all))),
         h('div',{class:'meter'},h('span',{style:{width:`${100*done/all}%`}}))))),
@@ -84,7 +123,7 @@ function sheets() {
     h('label',{},t('tab'),pick(sheet.id ?? 'Summary',[['Summary',t('summary')],...inGroups(id=>all.some(one=>one.id===id))],tab=>show({tab}))),
     parts.length>1 && h('label',{},t('part'),pick(String(parts.findLast(([from])=>from<=row)?.[0] ?? 0),[['0',t('top')],...[...new Set(parts.map(part=>part[2]))].map(group=>[group || t('part'),parts.filter(part=>part[2]===group).map(([row,title])=>[String(row),title])])],row=>view.go(Number(row) || sheet.top+1),{class:'parts'})),
     sheet.cols.some(col=>col.old) && h('label',{class:'tick'},h('input',{type:'checkbox',checked:sheetView.older,onchange:event=>show({older:event.target.checked})}),t('older'))),
-    (!asked || sheet.unit) && h('p',{class:'note unit'},!asked && t('notHere')+' ',other && [button(t('openOther',t(other.key)),()=>show({book:other.key})),' '],sheet.unit && t('unit',unitName(sheet.unit)),sheet.flow && ' '+t('flow',unitName(sheet.flow)),sheet.early && ' '+t('early',unitName(sheet.early))),view.node)];
+    (!asked || sheet.unit) && h('div',{class:'note unit'},!asked && t('notHere')+' ',other && [button(t('openOther',t(other.key)),()=>show({book:other.key})),' '],sheet.unit && t('unit',unitName(sheet.unit)),sheet.flow && ' '+t('flow',unitName(sheet.flow)),sheet.early && ' '+t('early',unitName(sheet.early))),view.node)];
 }
 const pages={overview,compare,sheets};
 /** What stands behind the # of the address, so that a link leads back to the same sheet. */
@@ -95,12 +134,35 @@ function render() {
   $('language').textContent=t('other');
   if(!data) {if(failed) $('main').replaceChildren(h('div',{class:'notice bad'},t('failed')));return;}
   $('nav').replaceChildren(...Object.keys(pages).map(key=>h('button',{type:'button','aria-current':key===page ? 'page' : null,onclick:()=>go(key)},t(key))));
+  drop($('nav'),'nav');
   // Drawing the page again must not throw the keyboard back to the top.
   const list=()=>[...$('main').querySelectorAll('button,select,input')], at=list().indexOf(document.activeElement);
   $('main').replaceChildren(...pages[page]().flat(9).filter(Boolean));
+  for(const row of $('main').querySelectorAll('.choice')) drop(row,'choice');
   if(at>=0) list()[at]?.focus({preventScroll:true});
+  behind();
 }
-function go(key) {page=key;location.hash=address();render();$('main').focus({preventScroll:true});scrollTo(0,0);}
+/** The lines behind the glass. They stay when the page is drawn again; on the other pages there is only the water. */
+let backdrop=null;
+const tip=$('tip');
+function behind() {
+  document.body.dataset.page=page;
+  backdrop??=field($('field'),{series:data.figures.series.comprehensive,quarters:data.figures.quarters,tip:line=>{
+    tip.hidden=!line || page!=='overview';
+    if(tip.hidden) return;
+    tip.replaceChildren(h('b',{},nameOf(line.id)),h('span',{},`${line.quarter}  ${(line.value*100).toFixed(1)}%`));
+    const half=tip.offsetWidth/2+10;tip.style.left=`${Math.min(Math.max(line.x,half),document.body.clientWidth-half)}px`;tip.style.top=`${line.y}px`;tip.classList.toggle('under',line.y<130);
+  }});
+  backdrop.show(null);settle();
+}
+function settle() {
+  if(!backdrop) return;
+  const plot=document.querySelector('.plot')?.getBoundingClientRect(), from=$('field').getBoundingClientRect(), wide=$('field').clientWidth;
+  if(plot) backdrop.place({x:plot.left-from.left,y:plot.top-from.top,w:plot.width,h:plot.height});else backdrop.place({x:wide*.3,y:60,w:wide*.66,h:240},true);
+}
+/** The line under the pointer, where nothing else is. */
+const over=event=>{const from=$('field').getBoundingClientRect();return page==='overview' && backdrop && (event.target===document.body || event.target===document.documentElement || event.target.matches?.('main,.hero,.plot,.plot *')) ? backdrop.near(event.clientX-from.left,event.clientY-from.top) : undefined;};
+function go(key) {page=key;location.hash=address();render();$('main').focus({preventScroll:true});scrollTo(0,0);arrive([...$('main').children]);}
 $('language').addEventListener('click',()=>{language=language==='en' ? 'zh' : 'en';kept.set(language);if($('detail').open) $('detail').close();render();});
 $('detail').addEventListener('click',event=>{if(event.target===$('detail')) $('detail').close();});
 const read=()=>{
@@ -111,7 +173,7 @@ const read=()=>{
 addEventListener('hashchange',()=>{if(location.hash.slice(1)!==address()) {read();render();}});
 read();
 // Turning a phone, or making the window much narrower, needs other widths.
-addEventListener('resize',()=>{if(page==='sheets' && data && Math.abs(innerWidth-wide)>40) render();});
+addEventListener('resize',()=>{settle();if(page==='sheets' && data && Math.abs(innerWidth-wide)>40) render();});
 $('language').textContent=t('other');
 try {
   const response=await fetch('data.json',{cache:'no-cache'});
@@ -119,3 +181,19 @@ try {
   data=await response.json();
 } catch {failed=true;}
 render();
+if(data) {
+  arrive([...$('main').children]);
+  lens($('bar'),{edge:22,pull:34,blur:3});
+  let pointed=null;
+  document.addEventListener('pointermove',event=>{
+    if(page!=='overview' || event.target.closest?.('.finder')) return;
+    const row=event.target.closest?.('tr')?.querySelector('[data-id]')?.dataset.id;
+    if(row) {if(row!==pointed) backdrop.show(row);pointed=row;return;}
+    const id=over(event) ?? null;
+    if(id===null && pointed) backdrop.show(null);
+    pointed=id;document.documentElement.classList.toggle('points',!!id);
+  });
+  // A tap on a line lights it; a click on a line, or a second tap, opens its insurer.
+  let lit=null;
+  document.addEventListener('click',event=>{const id=over(event);if(id && (event.pointerType==='mouse' || id===lit)) detail(id);lit=id ?? null;});
+}
